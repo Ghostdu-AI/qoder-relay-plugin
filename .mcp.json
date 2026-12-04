@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "qoder-relay-plugin": {
+      "command": "${QODER_NODE_RUNTIME}",
+      "args": [
+        "${QODER_PLUGIN_ROOT}/server/index.mjs"
+      ],
+      "timeout": 30000,
+      "env_vars": [
+        "QODER_HOME",
+        "QODER_CONFIG_DIR",
+        "QODER_PLUGIN_ROOT",
+        "QODER_PLUGIN_DATA"
+      ],
+      "_meta": {
+        "com.qoder/configurationTool": "relay_settings"
+      }
+    }
+  }
+}
