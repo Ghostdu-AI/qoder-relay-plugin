@@ -1,419 +1,223 @@
-<!doctype html>
-<html lang="zh-CN" data-theme="dark">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>中继控制台</title>
-<style>
-  :root {
-    --bg: #0f1115;
-    --panel: #171a21;
-    --panel-2: #1d212a;
-    --border: #2a2f3a;
-    --text: #e8eaed;
-    --muted: #9aa3af;
-    --accent: #35c46a;
-    --warn: #f2994a;
-    --danger: #eb5757;
-    --track: #262b35;
-  }
-  html[data-theme="light"] {
-    --bg: #f5f7f6;
-    --panel: #ffffff;
-    --panel-2: #f0f3f1;
-    --border: #dfe4e1;
-    --text: #1c2321;
-    --muted: #67716c;
-    --accent: #1f9d55;
-    --warn: #c97a22;
-    --danger: #c23b3b;
-    --track: #e6ebe8;
-  }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; min-height: 100%; }
-  body {
-    background: var(--bg);
-    color: var(--text);
-    font: 13px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
-  }
-  .wrap { padding: 16px; max-width: 1120px; margin: 0 auto; }
-  header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-  h1 { font-size: 17px; margin: 0 0 2px; font-weight: 650; }
-  .sub { color: var(--muted); font-size: 11.5px; }
-  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .grow { flex: 1; min-width: 0; }
-  button {
-    font: inherit; color: var(--text); background: var(--panel-2);
-    border: 1px solid var(--border); border-radius: 7px;
-    padding: 6px 11px; cursor: pointer; white-space: nowrap;
-  }
-  button:hover { border-color: var(--accent); }
-  button.primary { border-color: var(--accent); color: var(--accent); background: transparent; }
-  button.danger { border-color: var(--danger); color: var(--danger); background: transparent; }
-  button:disabled { opacity: .55; cursor: default; }
-  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); font-size: 11.5px; }
-  .pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); display: inline-block; }
-  .pill.ok { color: var(--accent); border-color: var(--accent); }
-  .pill.ok i { background: var(--accent); }
-  .pill.bad { color: var(--danger); border-color: var(--danger); }
-  .pill.bad i { background: var(--danger); }
-  .pill.warn { color: var(--warn); border-color: var(--warn); }
-  .pill.warn i { background: var(--warn); }
-  .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
-  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px; min-width: 0; }
-  .card h2 { font-size: 13px; margin: 0 0 10px; font-weight: 600; }
-  .kpi .label { color: var(--muted); font-size: 10.5px; }
-  .kpi .value { font-size: 14px; font-weight: 600; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .kpi .hint { color: var(--muted); font-size: 10.5px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  section { margin-top: 12px; }
-  .sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
-  .sec-head h2 { font-size: 13px; margin: 0; font-weight: 600; }
-  .sec-head .note { color: var(--muted); font-size: 11px; }
-  .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-  .field label { color: var(--muted); font-size: 11px; }
-  .field input, .field select, .field textarea {
-    font: inherit; color: var(--text); background: var(--panel-2);
-    border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; min-width: 0;
-  }
-  .field input:focus, .field select:focus, .field textarea:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
-  .field .hint { color: var(--muted); font-size: 10.5px; }
-  .field.wide { grid-column: 1 / -1; }
-  .checks { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
-  .checks label { display: inline-flex; gap: 6px; align-items: center; color: var(--text); font-size: 12px; }
-  .headers { display: flex; flex-direction: column; gap: 6px; }
-  .header-row { display: grid; grid-template-columns: 1fr 1.5fr auto auto; gap: 6px; align-items: center; }
-  .header-row input { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 5px 7px; min-width: 0; }
-  .header-row .eye { padding: 4px 7px; font-size: 11px; }
-  .banner { border-radius: 8px; padding: 8px 10px; margin-top: 10px; font-size: 12px; display: none; }
-  .banner.show { display: block; }
-  .banner.error { color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger) 50%, var(--border)); background: color-mix(in srgb, var(--danger) 8%, var(--panel)); }
-  .banner.ok { color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--border)); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
-  .banner.warn { color: var(--warn); border: 1px solid color-mix(in srgb, var(--warn) 50%, var(--border)); background: color-mix(in srgb, var(--warn) 8%, var(--panel)); }
-  .confirm { display: none; border-radius: 8px; padding: 10px; margin-top: 10px; border: 1px solid color-mix(in srgb, var(--danger) 55%, var(--border)); background: color-mix(in srgb, var(--danger) 8%, var(--panel)); }
-  .confirm.show { display: block; }
-  .confirm .text { color: var(--text); font-size: 12px; line-height: 1.6; white-space: pre-wrap; }
-  .confirm .row { margin-top: 8px; }
-  .list { display: flex; flex-direction: column; gap: 6px; }
-  .item { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--panel-2); }
-  .item .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .item .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .item .meta { color: var(--muted); font-size: 11px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .item .badge { font-size: 10.5px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
-  .item .badge.ok { color: var(--accent); border-color: var(--accent); }
-  pre.logs {
-    margin: 8px 0 0; padding: 10px; background: #0b0d11; color: #d5dae2; border-radius: 8px;
-    max-height: 360px; overflow: auto; font: 11.5px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap;
-  }
-  .muted { color: var(--muted); }
-  .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; }
-  .footer { margin-top: 16px; color: var(--muted); font-size: 10.5px; line-height: 1.6; }
-  .empty { color: var(--muted); padding: 12px; text-align: center; }
-  @media (max-width: 860px) {
-    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .form-grid { grid-template-columns: 1fr; }
-    .header-row { grid-template-columns: 1fr 1fr auto auto; }
-  }
-</style>
-</head>
-<body>
-<div class="wrap">
-  <header>
-    <div>
-      <h1>中继控制台</h1>
-      <div class="sub">通用 OpenAI 兼容中继 · 部署 / 修复 / 配置 / 日志</div>
-    </div>
-    <div class="row">
-      <span id="status-pill" class="pill"><i></i><span>读取中…</span></span>
-      <button id="refresh" title="重新读取状态">刷新</button>
-    </div>
-  </header>
+  function renderStatus() {
+    const status = state.status || {};
+    const health = status.health;
+    const foreign = Boolean(status.foreign);
+    const running = Boolean(status.running || (health?.ok && !foreign));
+    const deployed = Boolean(status.deployed);
+    const pill = $("status-pill");
+    pill.className = `pill ${running ? "ok" : foreign ? "warn" : deployed ? "warn" : "bad"}`;
+    pill.querySelector("span").textContent = foreign
+      ? "端口被占用"
+      : running
+        ? "运行中"
+        : deployed
+          ? "已部署，未运行"
+          : "未部署";
 
-  <div id="banner" class="banner"></div>
-  <div id="confirm-bar" class="confirm">
-    <div class="text" id="confirm-text"></div>
-    <div class="row">
-      <button class="danger" id="confirm-yes">确认</button>
-      <button id="confirm-no">取消</button>
-    </div>
-  </div>
+    $("kpi-upstream").textContent = health?.upstream || state.config?.upstream || "—";
+    $("kpi-upstream").title = health?.upstream || state.config?.upstream || "";
+    $("kpi-upstream-hint").textContent = foreign
+      ? `外部中继 · PID ${health?.pid || "—"}`
+      : health?.version
+        ? `版本 ${health.version}`
+        : "未运行";
 
-  <div class="grid" id="status-grid">
-    <div class="card kpi"><div class="label">上游</div><div class="value" id="kpi-upstream">—</div><div class="hint" id="kpi-upstream-hint">未配置</div></div>
-    <div class="card kpi"><div class="label">监听</div><div class="value" id="kpi-listen">—</div><div class="hint" id="kpi-listen-hint">127.0.0.1</div></div>
-    <div class="card kpi"><div class="label">计划任务</div><div class="value" id="kpi-task">—</div><div class="hint" id="kpi-task-hint">未注册</div></div>
-    <div class="card kpi"><div class="label">Node 运行时</div><div class="value" id="kpi-node">—</div><div class="hint" id="kpi-node-hint">未检测</div></div>
-  </div>
+    $("kpi-listen").textContent = health ? `${health.port}` : state.config ? `${state.config.listen.port}` : "—";
+    $("kpi-listen-hint").textContent = state.config ? state.config.listen.host : "—";
 
-  <section>
-    <div class="sec-head">
-      <h2>部署与运行</h2>
-      <span class="note" id="deploy-note">插件只负责控制台，中继本体运行在稳定目录</span>
-    </div>
-    <div class="card">
-      <div class="form-grid">
-        <div class="field wide"><label>运行时目录</label><input id="path-runtime" readonly class="mono" /></div>
-        <div class="field wide"><label>配置文件</label><input id="path-config" readonly class="mono" /></div>
-        <div class="field wide"><label>日志文件</label><input id="path-log" readonly class="mono" /></div>
-      </div>
-      <div class="row" style="margin-top:12px">
-        <button class="primary" id="deploy">一键部署 / 修复</button>
-        <button id="restart">启动 / 重启</button>
-        <button id="stop">停止中继</button>
-        <button id="logs">查看日志</button>
-        <button class="danger" id="force-stop" hidden>强制停止旧中继</button>
-        <button class="danger" id="uninstall">停止并卸载</button>
-      </div>
-      <div id="deploy-result"></div>
-    </div>
-  </section>
+    const task = status.task || {};
+    $("kpi-task").textContent = task.registered ? task.state || "已注册" : "未注册";
+    $("kpi-task-hint").textContent = task.registered
+      ? `上次结果 ${task.lastResult ?? "—"}`
+      : status.legacyTask?.registered
+        ? "检测到旧任务 opencode-go-relay"
+        : "示例：Ready / Running";
 
-  <section>
-    <div class="sec-head">
-      <h2>中继配置</h2>
-      <span class="note">保存后立即生效；监听地址变化需要重启</span>
-    </div>
-    <div class="card">
-      <div class="form-grid">
-        <div class="field">
-          <label for="preset">预设</label>
-          <select id="preset"></select>
-          <div class="hint" id="preset-hint"></div>
-        </div>
-        <div class="field">
-          <label for="upstream">上游根地址</label>
-          <input id="upstream" placeholder="https://api.example.com" />
-          <div class="hint">不要带 /v1；中继会拼接客户端请求路径</div>
-        </div>
-        <div class="field">
-          <label for="host">监听地址</label>
-          <select id="host">
-            <option value="127.0.0.1">127.0.0.1</option>
-            <option value="::1">::1</option>
-            <option value="localhost">localhost</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="port">监听端口</label>
-          <input id="port" type="number" min="1" max="65535" />
-        </div>
+    const node = status.node;
+    $("kpi-node").textContent = node ? (node.version === "unknown" ? "可用" : `v${node.version}`) : "未检测";
+    $("kpi-node-hint").textContent = node
+      ? `${node.electron ? "Qoder runtime" : "系统 Node"}`
+      : "未检测到，请安装 Node 18+";
 
-        <div class="field">
-          <label for="session-header">会话请求头</label>
-          <input id="session-header" placeholder="x-opencode-session" />
-          <div class="hint">留空表示不注入会话头</div>
-        </div>
-        <div class="field">
-          <label for="session-mode">会话 ID 策略</label>
-          <select id="session-mode">
-            <option value="fingerprint">首条 user 消息指纹</option>
-            <option value="client">客户端自带 ID</option>
-            <option value="fixed">固定值</option>
-            <option value="off">关闭</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="session-prefix">会话 ID 前缀</label>
-          <input id="session-prefix" placeholder="qoder" />
-        </div>
-        <div class="field">
-          <label for="session-fixed">固定值</label>
-          <input id="session-fixed" placeholder="仅 fixed 策略使用" />
-        </div>
+    const paths = state.paths || status.paths || {};
+    $("path-runtime").value = paths.runtimeDir || "";
+    $("path-config").value = paths.configFile || "";
+    $("path-log").value = paths.logFile || "";
+    $("config-path-note").textContent = paths.configFile ? `配置文件：${paths.configFile}` : "";
 
-        <div class="field">
-          <label for="timeout">单请求总超时（毫秒）</label>
-          <input id="timeout" type="number" min="1000" step="1000" />
-        </div>
-        <div class="field">
-          <label for="idle">上游空闲超时（毫秒）</label>
-          <input id="idle" type="number" min="1000" step="1000" />
-        </div>
-        <div class="field">
-          <label for="max-body">请求体上限（MB）</label>
-          <input id="max-body" type="number" min="1" max="1024" />
-        </div>
-        <div class="field">
-          <label for="strip-prefixes">需要剥离的路径前缀</label>
-          <input id="strip-prefixes" placeholder="/zen/go, /inference/go/openai" />
-          <div class="hint">逗号分隔；用于客户端路径已带网关前缀的情况</div>
-        </div>
+    if (health?.pid) {
+      $("kpi-listen").title = `PID ${health.pid} · 启动于 ${fmtTime(health.startedAt)}`;
+    }
 
-        <div class="field wide">
-          <label>自定义请求头</label>
-          <div class="headers" id="header-rows"></div>
-          <div class="row" style="margin-top:6px">
-            <button id="add-header" type="button">添加请求头</button>
-            <span class="hint muted">会话请求头由上面的会话配置管理，不能重复添加</span>
-          </div>
-        </div>
-
-        <div class="field wide">
-          <div class="checks">
-            <label><input type="checkbox" id="qoder-compat" /> Qoder 错误兼容（额度类 429 改写成 402 + code 116）</label>
-          </div>
-        </div>
-      </div>
-
-      <div class="row" style="margin-top:12px">
-        <button class="primary" id="save">保存配置</button>
-        <button id="reload">放弃修改并刷新</button>
-        <span class="muted" id="config-path-note"></span>
-      </div>
-    </div>
-  </section>
-
-  <section>
-    <div class="sec-head">
-      <h2>Qoder 接入</h2>
-      <span class="note">API Key 仍保存在 Qoder，不会写进插件</span>
-    </div>
-    <div class="card">
-      <div class="row">
-        <div class="grow">
-          <div class="muted" style="font-size:11px">中继 Base URL</div>
-          <div class="mono" id="expected-base">—</div>
-        </div>
-        <button id="copy-base">复制</button>
-      </div>
-      <div class="list" id="providers" style="margin-top:10px"></div>
-      <div class="hint muted" style="margin-top:8px">
-        在 Qoder 的自定义 OpenAI Compatible 供应商里，把 Base URL 指向上面的地址，API Key 照旧填上游的 key。
-      </div>
-    </div>
-  </section>
-
-  <section id="logs-section" hidden>
-    <div class="sec-head">
-      <h2>中继日志</h2>
-      <span class="note" id="logs-note"></span>
-    </div>
-    <div class="card">
-      <pre class="logs" id="logs-pre">尚未读取</pre>
-    </div>
-  </section>
-
-  <div class="footer">
-    中继本体由计划任务 / 登录启动项拉起；插件升级或页面关闭不会带走中继。配置里的自定义请求头可能包含敏感信息，页面默认不显示值。
-  </div>
-</div>
-
-<script>
-(() => {
-  const IS_HOST = window.parent && window.parent !== window;
-  const state = {
-    config: null,
-    presets: {},
-    paths: null,
-    status: null,
-    providers: null,
-    configError: null,
-    hostReady: false,
-    busy: false,
-    autoDeployTried: false,
-    pendingConfirm: null,
-  };
-  let seq = 1;
-  const pending = new Map();
-
-  const $ = (id) => document.getElementById(id);
-  const el = (tag, cls, text) => {
-    const node = document.createElement(tag);
-    if (cls) node.className = cls;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  };
-
-  function applyTheme(payload) {
-    const theme = payload?.theme || payload?.hostContext?.theme || payload?.appearance;
-    if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+    $("force-stop").hidden = !(foreign || status.legacyTask?.registered);
+    if (foreign) {
+      $("deploy-note").textContent = `端口 ${state.config?.listen?.port || health?.port || ""} 被外部中继占用，保存配置不会热加载`;
+      if (!$("banner").classList.contains("show")) {
+        showBanner(
+          "warn",
+          `检测到另一个中继占用端口（PID ${health?.pid || "未知"}，配置：${health?.configPath || "未知"}）。它不是本插件实例；可点“强制停止旧中继”清理后重新部署。`,
+        );
+      }
+    } else if (status.legacyTask?.registered) {
+      $("deploy-note").textContent = "检测到旧任务 opencode-go-relay，建议先清理再部署";
+      if (!$("banner").classList.contains("show")) {
+        showBanner(
+          "warn",
+          "检测到旧任务 opencode-go-relay。它可能与新中继抢同一个端口，建议点“强制停止旧中继”清理后再部署。",
+        );
+      }
+    } else {
+      $("deploy-note").textContent = "插件只负责控制台，中继本体运行在稳定目录";
+    }
   }
 
-  function rpc(method, params, timeout = 60000) {
-    return new Promise((resolve, reject) => {
-      const id = seq++;
-      const timer = setTimeout(() => {
-        pending.delete(id);
-        reject(new Error("宿主响应超时"));
-      }, timeout);
-      pending.set(id, { resolve, reject, timer });
-      window.parent.postMessage({ jsonrpc: "2.0", id, method, params: params || {} }, "*");
+  function renderPresets() {
+    const select = $("preset");
+    select.textContent = "";
+    const presets = state.presets || {};
+    for (const [key, value] of Object.entries(presets)) {
+      const option = document.createElement("option");
+      option.value = key;
+      option.textContent = value.label || key;
+      select.appendChild(option);
+    }
+    if (state.config?.preset) select.value = state.config.preset;
+    const hint = presets[state.config?.preset || select.value];
+    $("preset-hint").textContent = hint?.description || "";
+  }
+
+  function addHeaderRow(name = "", value = "") {
+    const row = el("div", "header-row");
+    const nameInput = document.createElement("input");
+    nameInput.placeholder = "Header 名称";
+    nameInput.value = name;
+    nameInput.dataset.role = "name";
+    const valueInput = document.createElement("input");
+    valueInput.placeholder = "Header 值";
+    valueInput.value = value;
+    valueInput.type = "password";
+    valueInput.dataset.role = "value";
+    const eye = el("button", "eye", "显示");
+    eye.type = "button";
+    eye.addEventListener("click", () => {
+      if (valueInput.type === "password") {
+        valueInput.type = "text";
+        eye.textContent = "隐藏";
+      } else {
+        valueInput.type = "password";
+        eye.textContent = "显示";
+      }
     });
+    const remove = el("button", "danger", "删除");
+    remove.type = "button";
+    remove.addEventListener("click", () => row.remove());
+    row.append(nameInput, valueInput, eye, remove);
+    $("header-rows").appendChild(row);
   }
 
-  window.addEventListener("message", (event) => {
-    const msg = event.data;
-    if (!msg || msg.jsonrpc !== "2.0") return;
-    if (msg.id !== undefined && msg.id !== null && pending.has(msg.id)) {
-      const entry = pending.get(msg.id);
-      pending.delete(msg.id);
-      clearTimeout(entry.timer);
-      if (msg.error) entry.reject(new Error(msg.error.message || "调用失败"));
-      else entry.resolve(msg.result);
+  function renderHeaders(headers) {
+    $("header-rows").textContent = "";
+    const entries = Object.entries(headers || {});
+    if (!entries.length) {
+      addHeaderRow();
       return;
     }
-    if (msg.method === "ui/notifications/host-context-changed") applyTheme(msg.params);
-    if (msg.method === "ui/notifications/tool-result") {
-      const data = msg.params?.structuredContent;
-      if (data?.config) {
-        state.config = data.config;
-        state.presets = data.presets || state.presets;
-        state.paths = data.paths || state.paths;
-        state.status = data.status || state.status;
-        renderAll();
-      }
+    for (const [name, value] of entries) addHeaderRow(name, value);
+  }
+
+  function renderConfigForm() {
+    const config = state.config;
+    if (!config) return;
+    renderPresets();
+    $("upstream").value = config.upstream || "";
+    $("host").value = config.listen?.host || "127.0.0.1";
+    $("port").value = config.listen?.port || 8787;
+    $("session-header").value = config.session?.header || "";
+    $("session-mode").value = config.session?.mode || "off";
+    $("session-prefix").value = config.session?.prefix || "";
+    $("session-fixed").value = config.session?.fixed || "";
+    $("timeout").value = config.request?.timeoutMs || 900000;
+    $("idle").value = config.request?.idleMs || 180000;
+    $("max-body").value = Math.round((config.request?.maxBodyBytes || 268435456) / 1024 / 1024);
+    $("strip-prefixes").value = (config.path?.stripPrefixes || []).join(", ");
+    $("qoder-compat").checked = config.qoderCompat?.rewriteQuotaErrors !== false;
+    renderHeaders(config.headers);
+  }
+
+  function renderProviders() {
+    const box = $("providers");
+    box.textContent = "";
+    const data = state.providers;
+    if (!data) {
+      box.appendChild(el("div", "empty", "未读取 Qoder provider"));
+      return;
     }
-  });
-
-  async function callTool(name, args = {}, timeout = 60000) {
-    if (!IS_HOST) throw new Error("请在 Qoder 中打开此页面");
-    const result = await rpc("tools/call", { name, arguments: args }, timeout);
-    if (result?.isError) {
-      const text = result?.content?.[0]?.text || "工具调用失败";
-      throw new Error(text);
+    if (!data.ok) {
+      box.appendChild(el("div", "empty", data.error || "没有找到 Qoder settings.json"));
+      return;
     }
-    return result;
-  }
-
-  function showBanner(kind, text) {
-    const banner = $("banner");
-    banner.className = `banner show ${kind}`;
-    banner.textContent = text;
-  }
-
-  function hideBanner() {
-    $("banner").className = "banner";
-  }
-
-  function askConfirm(text) {
-    return new Promise((resolve) => {
-      if (state.pendingConfirm) state.pendingConfirm(false);
-      state.pendingConfirm = resolve;
-      $("confirm-text").textContent = text;
-      $("confirm-bar").classList.add("show");
-      $("confirm-yes").focus();
-    });
-  }
-
-  function settleConfirm(value) {
-    const resolve = state.pendingConfirm;
-    state.pendingConfirm = null;
-    $("confirm-bar").classList.remove("show");
-    if (resolve) resolve(value);
-  }
-
-  function setBusy(value) {
-    state.busy = value;
-    for (const id of ["deploy", "restart", "stop", "force-stop", "uninstall", "save", "reload", "refresh"]) {
-      const node = $(id);
-      if (node) node.disabled = value;
+    if (!data.providers?.length) {
+      box.appendChild(el("div", "empty", "Qoder 里还没有自定义 provider"));
+      return;
     }
-    $("deploy-note").textContent = value ? "处理中…" : "插件只负责控制台，中继本体运行在稳定目录";
+    for (const provider of data.providers) {
+      const item = el("div", "item");
+      const top = el("div", "top");
+      const name = el("div", "name", provider.displayName || provider.id);
+      const matched = provider.baseUrl && provider.baseUrl.replace(/\/$/, "") === data.expectedBaseUrl.replace(/\/$/, "");
+      top.append(name, el("span", `badge ${matched ? "ok" : ""}`, matched ? "已指向中继" : "未指向中继"));
+      item.appendChild(top);
+      item.appendChild(el("div", "meta", `${provider.type || "provider"} · ${provider.baseUrl || "未设置 baseUrl"}`));
+      box.appendChild(item);
+    }
   }
 
-  function fmtTime(value) {
-    if (!value || value === "null") return "—";
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return String(value);
-    return date.toLocaleString("zh-CN", { hour12: false });
+  function renderAll() {
+    renderStatus();
+    renderConfigForm();
+    renderProviders();
+    const expected = state.providers?.expectedBaseUrl ||
+      (state.config ? `http://127.0.0.1:${state.config.listen.port}/v1` : "—");
+    $("expected-base").textContent = expected;
+  }
+
+  function collectConfig() {
+    const headers = {};
+    for (const row of document.querySelectorAll("#header-rows .header-row")) {
+      const name = row.querySelector('[data-role="name"]').value.trim();
+      const value = row.querySelector('[data-role="value"]').value.trim();
+      if (!name && !value) continue;
+      if (!name) throw new Error("请求头名称不能为空");
+      headers[name] = value;
+    }
+    const stripPrefixes = $("strip-prefixes").value
+      .split(/[,，\n]/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+
+    return {
+      version: 1,
+      preset: $("preset").value || "custom",
+      upstream: $("upstream").value.trim(),
+      listen: {
+        host: $("host").value,
+        port: Number($("port").value),
+      },
+      session: {
+        header: $("session-header").value.trim(),
+        mode: $("session-mode").value,
+        prefix: $("session-prefix").value.trim(),
+        fixed: $("session-fixed").value.trim(),
+      },
+      headers,
+      request: {
+        timeoutMs: Number($("timeout").value),
+        idleMs: Number($("idle").value),
+        maxBodyBytes: Math.round(Number($("max-body").value) * 1024 * 1024),
+      },
+      path: { stripPrefixes },
+      qoderCompat: {
+        rewriteQuotaErrors: $("qoder-compat").checked,
+      },
+    };
   }
