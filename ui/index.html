@@ -167,3 +167,253 @@
       <div id="deploy-result"></div>
     </div>
   </section>
+
+  <section>
+    <div class="sec-head">
+      <h2>中继配置</h2>
+      <span class="note">保存后立即生效；监听地址变化需要重启</span>
+    </div>
+    <div class="card">
+      <div class="form-grid">
+        <div class="field">
+          <label for="preset">预设</label>
+          <select id="preset"></select>
+          <div class="hint" id="preset-hint"></div>
+        </div>
+        <div class="field">
+          <label for="upstream">上游根地址</label>
+          <input id="upstream" placeholder="https://api.example.com" />
+          <div class="hint">不要带 /v1；中继会拼接客户端请求路径</div>
+        </div>
+        <div class="field">
+          <label for="host">监听地址</label>
+          <select id="host">
+            <option value="127.0.0.1">127.0.0.1</option>
+            <option value="::1">::1</option>
+            <option value="localhost">localhost</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="port">监听端口</label>
+          <input id="port" type="number" min="1" max="65535" />
+        </div>
+
+        <div class="field">
+          <label for="session-header">会话请求头</label>
+          <input id="session-header" placeholder="x-opencode-session" />
+          <div class="hint">留空表示不注入会话头</div>
+        </div>
+        <div class="field">
+          <label for="session-mode">会话 ID 策略</label>
+          <select id="session-mode">
+            <option value="fingerprint">首条 user 消息指纹</option>
+            <option value="client">客户端自带 ID</option>
+            <option value="fixed">固定值</option>
+            <option value="off">关闭</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="session-prefix">会话 ID 前缀</label>
+          <input id="session-prefix" placeholder="qoder" />
+        </div>
+        <div class="field">
+          <label for="session-fixed">固定值</label>
+          <input id="session-fixed" placeholder="仅 fixed 策略使用" />
+        </div>
+
+        <div class="field">
+          <label for="timeout">单请求总超时（毫秒）</label>
+          <input id="timeout" type="number" min="1000" step="1000" />
+        </div>
+        <div class="field">
+          <label for="idle">上游空闲超时（毫秒）</label>
+          <input id="idle" type="number" min="1000" step="1000" />
+        </div>
+        <div class="field">
+          <label for="max-body">请求体上限（MB）</label>
+          <input id="max-body" type="number" min="1" max="1024" />
+        </div>
+        <div class="field">
+          <label for="strip-prefixes">需要剥离的路径前缀</label>
+          <input id="strip-prefixes" placeholder="/zen/go, /inference/go/openai" />
+          <div class="hint">逗号分隔；用于客户端路径已带网关前缀的情况</div>
+        </div>
+
+        <div class="field wide">
+          <label>自定义请求头</label>
+          <div class="headers" id="header-rows"></div>
+          <div class="row" style="margin-top:6px">
+            <button id="add-header" type="button">添加请求头</button>
+            <span class="hint muted">会话请求头由上面的会话配置管理，不能重复添加</span>
+          </div>
+        </div>
+
+        <div class="field wide">
+          <div class="checks">
+            <label><input type="checkbox" id="qoder-compat" /> Qoder 错误兼容（额度类 429 改写成 402 + code 116）</label>
+          </div>
+        </div>
+      </div>
+
+      <div class="row" style="margin-top:12px">
+        <button class="primary" id="save">保存配置</button>
+        <button id="reload">放弃修改并刷新</button>
+        <span class="muted" id="config-path-note"></span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <h2>Qoder 接入</h2>
+      <span class="note">API Key 仍保存在 Qoder，不会写进插件</span>
+    </div>
+    <div class="card">
+      <div class="row">
+        <div class="grow">
+          <div class="muted" style="font-size:11px">中继 Base URL</div>
+          <div class="mono" id="expected-base">—</div>
+        </div>
+        <button id="copy-base">复制</button>
+      </div>
+      <div class="list" id="providers" style="margin-top:10px"></div>
+      <div class="hint muted" style="margin-top:8px">
+        在 Qoder 的自定义 OpenAI Compatible 供应商里，把 Base URL 指向上面的地址，API Key 照旧填上游的 key。
+      </div>
+    </div>
+  </section>
+
+  <section id="logs-section" hidden>
+    <div class="sec-head">
+      <h2>中继日志</h2>
+      <span class="note" id="logs-note"></span>
+    </div>
+    <div class="card">
+      <pre class="logs" id="logs-pre">尚未读取</pre>
+    </div>
+  </section>
+
+  <div class="footer">
+    中继本体由计划任务 / 登录启动项拉起；插件升级或页面关闭不会带走中继。配置里的自定义请求头可能包含敏感信息，页面默认不显示值。
+  </div>
+</div>
+
+<script>
+(() => {
+  const IS_HOST = window.parent && window.parent !== window;
+  const state = {
+    config: null,
+    presets: {},
+    paths: null,
+    status: null,
+    providers: null,
+    configError: null,
+    hostReady: false,
+    busy: false,
+    autoDeployTried: false,
+    pendingConfirm: null,
+  };
+  let seq = 1;
+  const pending = new Map();
+
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+
+  function applyTheme(payload) {
+    const theme = payload?.theme || payload?.hostContext?.theme || payload?.appearance;
+    if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+  }
+
+  function rpc(method, params, timeout = 60000) {
+    return new Promise((resolve, reject) => {
+      const id = seq++;
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error("宿主响应超时"));
+      }, timeout);
+      pending.set(id, { resolve, reject, timer });
+      window.parent.postMessage({ jsonrpc: "2.0", id, method, params: params || {} }, "*");
+    });
+  }
+
+  window.addEventListener("message", (event) => {
+    const msg = event.data;
+    if (!msg || msg.jsonrpc !== "2.0") return;
+    if (msg.id !== undefined && msg.id !== null && pending.has(msg.id)) {
+      const entry = pending.get(msg.id);
+      pending.delete(msg.id);
+      clearTimeout(entry.timer);
+      if (msg.error) entry.reject(new Error(msg.error.message || "调用失败"));
+      else entry.resolve(msg.result);
+      return;
+    }
+    if (msg.method === "ui/notifications/host-context-changed") applyTheme(msg.params);
+    if (msg.method === "ui/notifications/tool-result") {
+      const data = msg.params?.structuredContent;
+      if (data?.config) {
+        state.config = data.config;
+        state.presets = data.presets || state.presets;
+        state.paths = data.paths || state.paths;
+        state.status = data.status || state.status;
+        renderAll();
+      }
+    }
+  });
+
+  async function callTool(name, args = {}, timeout = 60000) {
+    if (!IS_HOST) throw new Error("请在 Qoder 中打开此页面");
+    const result = await rpc("tools/call", { name, arguments: args }, timeout);
+    if (result?.isError) {
+      const text = result?.content?.[0]?.text || "工具调用失败";
+      throw new Error(text);
+    }
+    return result;
+  }
+
+  function showBanner(kind, text) {
+    const banner = $("banner");
+    banner.className = `banner show ${kind}`;
+    banner.textContent = text;
+  }
+
+  function hideBanner() {
+    $("banner").className = "banner";
+  }
+
+  function askConfirm(text) {
+    return new Promise((resolve) => {
+      if (state.pendingConfirm) state.pendingConfirm(false);
+      state.pendingConfirm = resolve;
+      $("confirm-text").textContent = text;
+      $("confirm-bar").classList.add("show");
+      $("confirm-yes").focus();
+    });
+  }
+
+  function settleConfirm(value) {
+    const resolve = state.pendingConfirm;
+    state.pendingConfirm = null;
+    $("confirm-bar").classList.remove("show");
+    if (resolve) resolve(value);
+  }
+
+  function setBusy(value) {
+    state.busy = value;
+    for (const id of ["deploy", "restart", "stop", "force-stop", "uninstall", "save", "reload", "refresh"]) {
+      const node = $(id);
+      if (node) node.disabled = value;
+    }
+    $("deploy-note").textContent = value ? "处理中…" : "插件只负责控制台，中继本体运行在稳定目录";
+  }
+
+  function fmtTime(value) {
+    if (!value || value === "null") return "—";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return String(value);
+    return date.toLocaleString("zh-CN", { hour12: false });
+  }
