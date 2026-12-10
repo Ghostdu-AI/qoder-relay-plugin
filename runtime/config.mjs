@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 
 export const APP_ID = "qoder-relay-plugin";
-export const VERSION = "1.1.1";
+export const VERSION = "1.1.3";
 
 const LOCAL = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
 const ROAMING = process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
