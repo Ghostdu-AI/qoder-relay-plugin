@@ -79,7 +79,15 @@ try {
   const tools = await request("tools/list");
   const names = tools.tools.map((tool) => tool.name);
   console.log("tools:", names.join(", "));
-  for (const required of ["open_relay_console", "relay_status", "relay_config_get", "relay_config_set", "relay_deploy"]) {
+  for (const required of [
+    "open_relay_console",
+    "relay_status",
+    "relay_config_get",
+    "relay_config_set",
+    "relay_deploy",
+    "relay_stop",
+    "relay_uninstall",
+  ]) {
     if (!names.includes(required)) fail(`缺少工具 ${required}`);
   }
   const consoleTool = tools.tools.find((tool) => tool.name === "open_relay_console");
@@ -102,6 +110,8 @@ try {
   const html = resource.contents?.[0]?.text || "";
   if (!html.includes("中继控制台")) fail("UI HTML 内容异常");
   if (!html.includes("relay_config_get")) fail("UI 没有调用配置工具");
+  if (!html.includes('id="stop"')) fail("UI 缺少停止按钮");
+  if (!html.includes("relay_stop")) fail("UI 没有调用停止工具");
   console.log("resources/read:", resource.contents[0].mimeType, html.length, "chars");
 
   const configResult = await request("tools/call", { name: "relay_config_get", arguments: {} });
