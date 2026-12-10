@@ -1,8 +1,8 @@
 {
   "name": "qoder-relay-plugin",
   "displayName": "中继控制台",
-  "version": "1.1.1",
-  "description": "通用 OpenAI 兼容 API 中继：可配置上游、会话请求头与错误兼容，并在插件内完成部署、修复、启停与日志查看。",
+  "version": "1.1.3",
+  "description": "通用 OpenAI 兼容 API 中继：可配置上游、会话请求头与错误兼容，并在插件内完成自动部署、修复、启停、端口占用清理与日志查看。",
   "author": {
     "name": "本地自建"
   },
