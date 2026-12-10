@@ -31,6 +31,7 @@ import {
   readLogs,
   readQoderProviders,
   statusSummary,
+  stopRelay,
   uninstall,
 } from "./deploy.mjs";
 
@@ -122,10 +123,25 @@ const TOOLS = [
       type: "object",
       properties: {
         restart: { type: "boolean", description: "是否先停止现有实例再启动，默认 true。" },
+        force: { type: "boolean", description: "端口被旧中继占用时，强制停止旧中继并接管。" },
       },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    _meta: APP_ONLY,
+  },
+  {
+    name: "relay_stop",
+    title: "停止中继",
+    description: "停止本插件的中继进程和计划任务，保留运行时与配置。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        force: { type: "boolean", description: "端口被旧中继占用时，强制停止旧中继。" },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     _meta: APP_ONLY,
   },
   {
@@ -137,6 +153,7 @@ const TOOLS = [
       properties: {
         confirmed: { type: "boolean", description: "必须为 true 才会执行。" },
         purge: { type: "boolean", description: "同时删除运行时、日志和配置。" },
+        force: { type: "boolean", description: "端口被旧中继占用时，强制停止旧中继。" },
       },
       required: ["confirmed"],
       additionalProperties: false,
@@ -218,7 +235,13 @@ async function callTool(name, args = {}) {
   }
   if (name === "relay_status") {
     const data = await statusSummary();
-    const state = data.running ? "运行中" : data.deployed ? "已部署但未运行" : "未部署";
+    const state = data.foreign
+      ? "端口被其他中继占用"
+      : data.running
+        ? "运行中"
+        : data.deployed
+          ? "已部署但未运行"
+          : "未部署";
     return textResult(
       `中继${state}${data.health?.upstream ? ` · 上游 ${data.health.upstream}` : ""}${
         data.health?.pid ? ` · PID ${data.health.pid}` : ""
@@ -287,7 +310,10 @@ async function callTool(name, args = {}) {
     );
   }
   if (name === "relay_deploy") {
-    const result = await deploy({ restart: args.restart !== false });
+    const result = await deploy({
+      restart: args.restart !== false,
+      force: args.force === true,
+    });
     return textResult(
       result.ok
         ? `部署完成：${result.steps?.slice(-2).join("；") || "中继已启动"}`
@@ -295,10 +321,20 @@ async function callTool(name, args = {}) {
       result,
     );
   }
+  if (name === "relay_stop") {
+    const result = await stopRelay({ force: args.force === true });
+    return textResult(
+      result.ok ? "中继已停止。" : `停止未完成：${result.error || "端口仍被占用"}`,
+      result,
+    );
+  }
   if (name === "relay_uninstall") {
     if (args.confirmed !== true) throw new Error("需要 confirmed: true");
-    const result = await uninstall({ purge: args.purge === true });
-    return textResult(result.ok ? "中继已停止并移除启动项。" : `卸载失败：${result.error}`, result);
+    const result = await uninstall({ purge: args.purge === true, force: args.force === true });
+    return textResult(
+      result.ok ? "中继已停止并移除启动项。" : `卸载未完成：${result.error || "端口仍被占用"}`,
+      result,
+    );
   }
   if (name === "relay_logs") {
     const result = readLogs(args.tail);
