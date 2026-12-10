@@ -1,223 +1,262 @@
-  function renderStatus() {
-    const status = state.status || {};
-    const health = status.health;
-    const foreign = Boolean(status.foreign);
-    const running = Boolean(status.running || (health?.ok && !foreign));
-    const deployed = Boolean(status.deployed);
-    const pill = $("status-pill");
-    pill.className = `pill ${running ? "ok" : foreign ? "warn" : deployed ? "warn" : "bad"}`;
-    pill.querySelector("span").textContent = foreign
-      ? "端口被占用"
-      : running
-        ? "运行中"
-        : deployed
-          ? "已部署，未运行"
-          : "未部署";
-
-    $("kpi-upstream").textContent = health?.upstream || state.config?.upstream || "—";
-    $("kpi-upstream").title = health?.upstream || state.config?.upstream || "";
-    $("kpi-upstream-hint").textContent = foreign
-      ? `外部中继 · PID ${health?.pid || "—"}`
-      : health?.version
-        ? `版本 ${health.version}`
-        : "未运行";
-
-    $("kpi-listen").textContent = health ? `${health.port}` : state.config ? `${state.config.listen.port}` : "—";
-    $("kpi-listen-hint").textContent = state.config ? state.config.listen.host : "—";
-
-    const task = status.task || {};
-    $("kpi-task").textContent = task.registered ? task.state || "已注册" : "未注册";
-    $("kpi-task-hint").textContent = task.registered
-      ? `上次结果 ${task.lastResult ?? "—"}`
-      : status.legacyTask?.registered
-        ? "检测到旧任务 opencode-go-relay"
-        : "示例：Ready / Running";
-
-    const node = status.node;
-    $("kpi-node").textContent = node ? (node.version === "unknown" ? "可用" : `v${node.version}`) : "未检测";
-    $("kpi-node-hint").textContent = node
-      ? `${node.electron ? "Qoder runtime" : "系统 Node"}`
-      : "未检测到，请安装 Node 18+";
-
-    const paths = state.paths || status.paths || {};
-    $("path-runtime").value = paths.runtimeDir || "";
-    $("path-config").value = paths.configFile || "";
-    $("path-log").value = paths.logFile || "";
-    $("config-path-note").textContent = paths.configFile ? `配置文件：${paths.configFile}` : "";
-
-    if (health?.pid) {
-      $("kpi-listen").title = `PID ${health.pid} · 启动于 ${fmtTime(health.startedAt)}`;
-    }
-
-    $("force-stop").hidden = !(foreign || status.legacyTask?.registered);
-    if (foreign) {
-      $("deploy-note").textContent = `端口 ${state.config?.listen?.port || health?.port || ""} 被外部中继占用，保存配置不会热加载`;
-      if (!$("banner").classList.contains("show")) {
-        showBanner(
-          "warn",
-          `检测到另一个中继占用端口（PID ${health?.pid || "未知"}，配置：${health?.configPath || "未知"}）。它不是本插件实例；可点“强制停止旧中继”清理后重新部署。`,
-        );
+  async function loadData() {
+    hideBanner();
+    try {
+      const result = await callTool("relay_config_get");
+      const data = result?.structuredContent || {};
+      state.config = data.config;
+      state.presets = data.presets || {};
+      state.paths = data.paths || {};
+      state.status = data.status || {};
+      state.configError = data.configError || null;
+      if (state.configError) showBanner("warn", `配置读取失败：${state.configError}；当前显示默认值。`);
+      renderAll();
+      try {
+        const providers = await callTool("qoder_providers");
+        state.providers = providers?.structuredContent || null;
+      } catch (error) {
+        state.providers = { ok: false, error: error.message };
       }
-    } else if (status.legacyTask?.registered) {
-      $("deploy-note").textContent = "检测到旧任务 opencode-go-relay，建议先清理再部署";
-      if (!$("banner").classList.contains("show")) {
-        showBanner(
-          "warn",
-          "检测到旧任务 opencode-go-relay。它可能与新中继抢同一个端口，建议点“强制停止旧中继”清理后再部署。",
-        );
+      renderProviders();
+      if (state.configError) {
+        // 配置无效时也让用户能直接改表单：用默认值填充。
+        state.config = state.config || data.config;
+        renderConfigForm();
       }
-    } else {
-      $("deploy-note").textContent = "插件只负责控制台，中继本体运行在稳定目录";
+      await maybeAutoDeploy();
+    } catch (error) {
+      showBanner("error", `读取状态失败：${error.message}`);
+      $("status-pill").className = "pill bad";
+      $("status-pill").querySelector("span").textContent = "不可用";
     }
   }
 
-  function renderPresets() {
-    const select = $("preset");
-    select.textContent = "";
-    const presets = state.presets || {};
-    for (const [key, value] of Object.entries(presets)) {
-      const option = document.createElement("option");
-      option.value = key;
-      option.textContent = value.label || key;
-      select.appendChild(option);
-    }
-    if (state.config?.preset) select.value = state.config.preset;
-    const hint = presets[state.config?.preset || select.value];
-    $("preset-hint").textContent = hint?.description || "";
-  }
-
-  function addHeaderRow(name = "", value = "") {
-    const row = el("div", "header-row");
-    const nameInput = document.createElement("input");
-    nameInput.placeholder = "Header 名称";
-    nameInput.value = name;
-    nameInput.dataset.role = "name";
-    const valueInput = document.createElement("input");
-    valueInput.placeholder = "Header 值";
-    valueInput.value = value;
-    valueInput.type = "password";
-    valueInput.dataset.role = "value";
-    const eye = el("button", "eye", "显示");
-    eye.type = "button";
-    eye.addEventListener("click", () => {
-      if (valueInput.type === "password") {
-        valueInput.type = "text";
-        eye.textContent = "隐藏";
+  async function saveConfig() {
+    setBusy(true);
+    hideBanner();
+    try {
+      const config = collectConfig();
+      const result = await callTool("relay_config_set", { config });
+      const data = result?.structuredContent || {};
+      if (data.restartRequired) {
+        showBanner("warn", "配置已保存。监听地址或端口发生变化，请点击“启动 / 重启”使新地址生效。");
       } else {
-        valueInput.type = "password";
-        eye.textContent = "显示";
+        showBanner("ok", "配置已保存并生效。");
       }
-    });
-    const remove = el("button", "danger", "删除");
-    remove.type = "button";
-    remove.addEventListener("click", () => row.remove());
-    row.append(nameInput, valueInput, eye, remove);
-    $("header-rows").appendChild(row);
+      await loadData();
+    } catch (error) {
+      showBanner("error", `保存失败：${error.message}`);
+    } finally {
+      setBusy(false);
+    }
   }
 
-  function renderHeaders(headers) {
-    $("header-rows").textContent = "";
-    const entries = Object.entries(headers || {});
-    if (!entries.length) {
-      addHeaderRow();
+  async function maybeAutoDeploy() {
+    if (state.autoDeployTried || !IS_HOST) return;
+    const status = state.status || {};
+    if (status.running || status.foreign || status.deployed) return;
+    state.autoDeployTried = true;
+    if (!status.node) {
+      showBanner("error", "未检测到可用的 Node 运行时。请安装 Node.js 18+，或确认 Qoder 安装目录可访问后点“一键部署 / 修复”。");
       return;
     }
-    for (const [name, value] of entries) addHeaderRow(name, value);
+    showBanner("warn", "检测到首次使用，正在自动部署中继…");
+    await deploy(false, false, { auto: true });
   }
 
-  function renderConfigForm() {
-    const config = state.config;
-    if (!config) return;
-    renderPresets();
-    $("upstream").value = config.upstream || "";
-    $("host").value = config.listen?.host || "127.0.0.1";
-    $("port").value = config.listen?.port || 8787;
-    $("session-header").value = config.session?.header || "";
-    $("session-mode").value = config.session?.mode || "off";
-    $("session-prefix").value = config.session?.prefix || "";
-    $("session-fixed").value = config.session?.fixed || "";
-    $("timeout").value = config.request?.timeoutMs || 900000;
-    $("idle").value = config.request?.idleMs || 180000;
-    $("max-body").value = Math.round((config.request?.maxBodyBytes || 268435456) / 1024 / 1024);
-    $("strip-prefixes").value = (config.path?.stripPrefixes || []).join(", ");
-    $("qoder-compat").checked = config.qoderCompat?.rewriteQuotaErrors !== false;
-    renderHeaders(config.headers);
+  async function deploy(restart, force = false, options = {}) {
+    setBusy(true);
+    if (!options.auto) hideBanner();
+    $("deploy-result").textContent = "";
+    try {
+      const result = await callTool("relay_deploy", { restart, force }, 120000);
+      const data = result?.structuredContent || {};
+      const box = $("deploy-result");
+      box.textContent = "";
+      if (data.steps?.length || data.warnings?.length) {
+        const list = el("div", "list");
+        for (const step of data.steps || []) list.appendChild(el("div", "item", step));
+        for (const warning of data.warnings || []) list.appendChild(el("div", "item", `⚠ ${warning}`));
+        box.appendChild(list);
+      }
+      let notice = null;
+      if (data.code === "PORT_FOREIGN" && !force) {
+        notice = { kind: "warn", text: data.error || "端口被其他中继占用，请先强制停止旧中继。" };
+        $("force-stop").hidden = false;
+      } else if (data.warnings?.length) {
+        notice = { kind: "warn", text: data.warnings.join("；") };
+      } else if (data.ok) {
+        notice = { kind: "ok", text: "部署完成，中继正在运行。" };
+      } else {
+        notice = { kind: "error", text: data.error || "部署未完成，请查看日志。" };
+      }
+      await loadData();
+      if (notice && !(notice.kind === "ok" && state.status?.foreign)) {
+        showBanner(notice.kind, notice.text);
+      }
+    } catch (error) {
+      showBanner("error", `部署失败：${error.message}`);
+    } finally {
+      setBusy(false);
+    }
   }
 
-  function renderProviders() {
-    const box = $("providers");
-    box.textContent = "";
-    const data = state.providers;
-    if (!data) {
-      box.appendChild(el("div", "empty", "未读取 Qoder provider"));
+  async function stopRelay(force = false) {
+    const message = force
+      ? "强制停止端口上的中继？会结束旧进程，并移除旧任务 opencode-go-relay（如果存在）。"
+      : "停止中继？计划任务和登录启动项会保留，可再次启动。";
+    if (!(await askConfirm(message))) return;
+    setBusy(true);
+    hideBanner();
+    try {
+      const result = await callTool("relay_stop", { force }, 120000);
+      const data = result?.structuredContent || {};
+      let notice = null;
+      if (data.code === "PORT_FOREIGN" && !force) {
+        notice = { kind: "warn", text: data.error || "端口被其他中继占用，可点“强制停止旧中继”。" };
+        $("force-stop").hidden = false;
+      } else if (data.ok) {
+        notice = { kind: "ok", text: (data.steps || []).join("；") || "中继已停止。" };
+      } else {
+        notice = { kind: "error", text: (data.steps || []).join("；") || data.error || "停止未完成。" };
+      }
+      await loadData();
+      if (notice) showBanner(notice.kind, notice.text);
+    } catch (error) {
+      showBanner("error", `停止失败：${error.message}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function uninstallRelay(force = false) {
+    const message = force
+      ? "强制停止占用端口的中继，并卸载本插件的中继？旧任务 opencode-go-relay 会被移除。"
+      : "停止中继并移除计划任务和登录启动项？运行时与配置默认保留。";
+    if (!(await askConfirm(message))) return;
+    setBusy(true);
+    hideBanner();
+    try {
+      const result = await callTool("relay_uninstall", { confirmed: true, purge: false, force }, 120000);
+      const data = result?.structuredContent || {};
+      let notice = null;
+      if (data.code === "PORT_FOREIGN" && !force) {
+        const goForce = await askConfirm(
+          `${data.error || "端口被其他中继占用。"}\n\n是否强制停止旧中继并继续卸载？旧任务 opencode-go-relay 会被移除。`,
+        );
+        if (goForce) {
+          setBusy(false);
+          return uninstallRelay(true);
+        }
+        notice = { kind: "warn", text: data.error || "端口被其他中继占用。" };
+        $("force-stop").hidden = false;
+      } else if (data.ok) {
+        notice = { kind: "ok", text: (data.steps || []).join("；") || "已停止并移除启动项。" };
+      } else {
+        notice = { kind: "error", text: (data.steps || []).join("；") || data.error || "卸载未完成。" };
+      }
+      await loadData();
+      if (notice) showBanner(notice.kind, notice.text);
+    } catch (error) {
+      showBanner("error", `卸载失败：${error.message}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function showLogs() {
+    const section = $("logs-section");
+    section.hidden = false;
+    $("logs-pre").textContent = "读取中…";
+    try {
+      const result = await callTool("relay_logs", { tail: 300 });
+      const data = result?.structuredContent || {};
+      $("logs-note").textContent = data.file || "";
+      $("logs-pre").textContent = data.lines?.length ? data.lines.join("\n") : "日志为空";
+    } catch (error) {
+      $("logs-pre").textContent = `读取失败：${error.message}`;
+    }
+  }
+
+  async function copyBase() {
+    const text = $("expected-base").textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+      showBanner("ok", `已复制：${text}`);
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents($("expected-base"));
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      showBanner("warn", "浏览器未允许自动复制，已选中文本，请手动复制。");
+    }
+  }
+
+  $("preset").addEventListener("change", (event) => {
+    const key = event.target.value;
+    const preset = state.presets[key];
+    $("preset-hint").textContent = preset?.description || "";
+    if (!preset || key === "custom") return;
+    const config = preset.config || {};
+    if (config.upstream) $("upstream").value = config.upstream;
+    if (config.session) {
+      $("session-header").value = config.session.header || "";
+      $("session-mode").value = config.session.mode || "off";
+      $("session-prefix").value = config.session.prefix || "";
+      $("session-fixed").value = config.session.fixed || "";
+    }
+    if (config.path) $("strip-prefixes").value = (config.path.stripPrefixes || []).join(", ");
+    if (config.qoderCompat) $("qoder-compat").checked = config.qoderCompat.rewriteQuotaErrors !== false;
+  });
+
+  $("add-header").addEventListener("click", () => addHeaderRow());
+  $("save").addEventListener("click", saveConfig);
+  $("reload").addEventListener("click", loadData);
+  $("refresh").addEventListener("click", loadData);
+  $("deploy").addEventListener("click", () => deploy(true));
+  $("restart").addEventListener("click", () => deploy(true));
+  $("stop").addEventListener("click", () => stopRelay(false));
+  $("force-stop").addEventListener("click", () => stopRelay(true));
+  $("uninstall").addEventListener("click", () => uninstallRelay(false));
+  $("confirm-yes").addEventListener("click", () => settleConfirm(true));
+  $("confirm-no").addEventListener("click", () => settleConfirm(false));
+  $("logs").addEventListener("click", showLogs);
+  $("copy-base").addEventListener("click", copyBase);
+
+  async function boot() {
+    if (IS_HOST) {
+      try {
+        const host = await rpc("ui/initialize", {
+          appInfo: { name: "qoder-relay-plugin", version: "1.1.3" },
+          appCapabilities: {},
+          protocolVersion: "2026-01-26",
+        });
+        applyTheme(host);
+        window.parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} }, "*");
+        state.hostReady = true;
+      } catch (error) {
+        state.hostReady = false;
+        showBanner("error", `连接 Qoder 失败：${error.message}`);
+      }
+    }
+    const forced = new URLSearchParams(location.search).get("theme");
+    if (forced === "dark" || forced === "light") {
+      document.documentElement.dataset.theme = forced;
+    } else if (!IS_HOST) {
+      const prefersLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
+      document.documentElement.dataset.theme = prefersLight ? "light" : "dark";
+    }
+    if (!IS_HOST) {
+      showBanner("warn", "当前是独立预览。请从 Qoder 的“扩展 → 中继控制台”打开本页面。");
+      $("status-pill").className = "pill warn";
+      $("status-pill").querySelector("span").textContent = "未连接宿主";
       return;
     }
-    if (!data.ok) {
-      box.appendChild(el("div", "empty", data.error || "没有找到 Qoder settings.json"));
-      return;
-    }
-    if (!data.providers?.length) {
-      box.appendChild(el("div", "empty", "Qoder 里还没有自定义 provider"));
-      return;
-    }
-    for (const provider of data.providers) {
-      const item = el("div", "item");
-      const top = el("div", "top");
-      const name = el("div", "name", provider.displayName || provider.id);
-      const matched = provider.baseUrl && provider.baseUrl.replace(/\/$/, "") === data.expectedBaseUrl.replace(/\/$/, "");
-      top.append(name, el("span", `badge ${matched ? "ok" : ""}`, matched ? "已指向中继" : "未指向中继"));
-      item.appendChild(top);
-      item.appendChild(el("div", "meta", `${provider.type || "provider"} · ${provider.baseUrl || "未设置 baseUrl"}`));
-      box.appendChild(item);
-    }
+    await loadData();
   }
 
-  function renderAll() {
-    renderStatus();
-    renderConfigForm();
-    renderProviders();
-    const expected = state.providers?.expectedBaseUrl ||
-      (state.config ? `http://127.0.0.1:${state.config.listen.port}/v1` : "—");
-    $("expected-base").textContent = expected;
-  }
-
-  function collectConfig() {
-    const headers = {};
-    for (const row of document.querySelectorAll("#header-rows .header-row")) {
-      const name = row.querySelector('[data-role="name"]').value.trim();
-      const value = row.querySelector('[data-role="value"]').value.trim();
-      if (!name && !value) continue;
-      if (!name) throw new Error("请求头名称不能为空");
-      headers[name] = value;
-    }
-    const stripPrefixes = $("strip-prefixes").value
-      .split(/[,，\n]/)
-      .map((item) => item.trim())
-      .filter(Boolean);
-
-    return {
-      version: 1,
-      preset: $("preset").value || "custom",
-      upstream: $("upstream").value.trim(),
-      listen: {
-        host: $("host").value,
-        port: Number($("port").value),
-      },
-      session: {
-        header: $("session-header").value.trim(),
-        mode: $("session-mode").value,
-        prefix: $("session-prefix").value.trim(),
-        fixed: $("session-fixed").value.trim(),
-      },
-      headers,
-      request: {
-        timeoutMs: Number($("timeout").value),
-        idleMs: Number($("idle").value),
-        maxBodyBytes: Math.round(Number($("max-body").value) * 1024 * 1024),
-      },
-      path: { stripPrefixes },
-      qoderCompat: {
-        rewriteQuotaErrors: $("qoder-compat").checked,
-      },
-    };
-  }
+  boot();
+})();
+</script>
+</body>
+</html>
